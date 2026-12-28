@@ -112,13 +112,26 @@ class Searcher:
         coverage = sum(t in self.bm25.idf for t in tokens) / len(tokens)
         return coverage >= MIN_COVERAGE or self._similarity(query) >= MIN_SIMILARITY
 
+    def context(self, query: str, history) -> list:
+        """후속 질문이 이어받는 앞의 입력. 가장 최근 작업부터이며, 새 작업을 물으면 비어 있다."""
+        if self._similarity(query) >= MIN_SIMILARITY:
+            return []
+        start = next((i for i in reversed(range(len(history))) if self._is_work(history[i])), None)
+        return [] if start is None else list(history[start:])
+
     def search_chat(self, query: str, history=(), k: int = 10):
         """대화용 검색. 새 작업이면 그 작업만, 후속 질문이면 앞의 작업까지 넣어 찾는다."""
         alone = self.search(query, k) if self._is_work(query) else self.docs.iloc[[]]
-        previous = next((h for h in reversed(history) if self._is_work(h)), None)
-        if previous is None or self._similarity(query) >= MIN_SIMILARITY:
+        previous = self.context(query, history)
+        if not previous:
             return alone
         # '맨홀'(새 작업)과 '야간에 하면?'(후속 질문)은 점수로 구분되지 않아 절반씩 담는다
         half = alone.index[:k // 2].tolist()
-        joined = self.search(f"{previous} {query}", k).index
+        joined = self.search(f"{previous[0]} {query}", k).index
         return self.docs.loc[(half + [i for i in joined if i not in half])[:k]]
+
+    def expand(self, base, queries, k: int = 10):
+        """입력 문장의 검색 결과(base)와 검색어별 결과를 한 건씩 번갈아 담는다. 한 위험이 자리를 독점하지 않는다."""
+        lists = [base.index.tolist(), *(self.search(q, k).index.tolist() for q in queries)]
+        turns = [ranked[i] for i in range(k) for ranked in lists if i < len(ranked)]
+        return self.docs.loc[list(dict.fromkeys(turns))[:k]]

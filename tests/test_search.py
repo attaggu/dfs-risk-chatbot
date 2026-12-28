@@ -53,3 +53,24 @@ def test_follow_up_keeps_previous_work(searcher):
 def test_second_follow_up_still_finds_the_work(searcher):
     docs = searcher.search_chat("옆에 학교가 있으면?", [GIRDER, "그럼 비가 오면?"])
     assert docs["text"].str.contains("거더").sum() >= 5
+
+
+def test_expanded_search_takes_turns_without_duplicates(searcher):
+    base = searcher.search(GIRDER, 10)
+    docs = searcher.expand(base, ["밀폐공간 질식", "전선 감전"], 10)
+    assert len(docs) == docs["id"].nunique() == 10
+    assert docs["id"].iloc[0] == base["id"].iloc[0]  # 입력 문장의 결과가 먼저 온다
+    assert "질식" in set(docs["인적피해"]) and "감전" in set(docs["인적피해"])
+
+
+def test_expansion_without_queries_keeps_base(searcher):
+    base = searcher.search(GIRDER, 10)
+    assert ids(searcher.expand(base, [], 10)) == ids(base)
+
+
+def test_context_starts_from_the_latest_work(searcher):
+    school, rain = "옆에 학교가 있으면?", "그럼 비가 오면?"
+    assert searcher.context(school, [GIRDER, MANHOLE]) == [MANHOLE]
+    assert searcher.context(school, [GIRDER, MANHOLE, rain]) == [MANHOLE, rain]
+    assert searcher.context(MANHOLE, [GIRDER]) == []
+    assert searcher.context(school, []) == []

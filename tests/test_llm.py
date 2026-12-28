@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from dfs_rag.data import load_documents
-from dfs_rag.generate import backend, with_llm
+from dfs_rag.generate import MAX_QUERIES, backend, hazard_queries, with_llm
 
 
 @pytest.fixture
@@ -75,3 +75,10 @@ def test_claude_code_error_is_reported(tmp_path, monkeypatch):
     fake_claude(tmp_path, monkeypatch, {"is_error": True, "result": "limit"})
     with pytest.raises(RuntimeError, match="limit"):
         with_llm("굴착", load_documents().head(5))
+
+
+def test_hazard_queries_are_cleaned(tmp_path, monkeypatch):
+    fake_claude(tmp_path, monkeypatch, {"is_error": False, "structured_output": {
+        "queries": [" 맨홀 질식 ", "", "맨홀 질식", *[f"위험 {i}" for i in range(20)]]}})
+    queries = hazard_queries("맨홀 작업", ["이전 작업"])
+    assert queries[:2] == ["맨홀 질식", "위험 0"] and len(queries) == MAX_QUERIES
