@@ -1,0 +1,8 @@
+streamlit>=1.50
+pandas>=2.0
+rank-bm25==0.2.2
+fastembed==0.7.4
+anthropic>=0.125
+pytest>=8
+python-dotenv>=1.0
+chromadb>=1.5

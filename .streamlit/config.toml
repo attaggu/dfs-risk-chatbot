@@ -1,0 +1,18 @@
+[theme]
+base = "light"
+primaryColor = "#0f5f6e"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f2f6f7"
+textColor = "#1b2630"
+borderColor = "#dbe3e6"
+baseRadius = "10px"
+font = "Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif"
+
+[theme.sidebar]
+backgroundColor = "#f2f6f7"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

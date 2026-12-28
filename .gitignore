@@ -1,0 +1,8 @@
+.venv/
+.cache/
+__pycache__/
+.pytest_cache/
+.env
+
+# 개인용 채용공고 메모
+*-llm-jobs.html
