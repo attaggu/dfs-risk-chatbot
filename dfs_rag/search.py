@@ -13,6 +13,9 @@ DEFAULT_MODE = "split_hybrid_mmr"
 POOL = 60       # 재정렬 후보 수
 RRF_K = 60      # RRF 논문의 기본값
 MMR_LAMBDA = 0.7
+# 평가 문제, 짧은 작업명, 무관한 질문의 점수를 비교해 정한 값. 임베딩 모델을 바꾸면 다시 정해야 한다.
+MIN_SIMILARITY = 0.845  # 가장 가까운 문서와의 유사도
+MIN_COVERAGE = 0.6      # 질문의 2-gram 중 자료에 나오는 비율
 
 
 def tokenize(text: str) -> list:
@@ -25,7 +28,7 @@ def tokenize(text: str) -> list:
 
 def split_query(query: str) -> list:
     """'A하고 B하면서, C' 같은 긴 입력을 작업별 구절로 나눈다. 첫 항목은 항상 전체 문장이다."""
-    parts = re.split(r"[,.\n]|하고|면서|하며|는데|위해|후 ", query)
+    parts = re.split(r"[,.\n]|하고|면서|하며|는데|위해|(?<!오)후 ", query)  # '오후 '는 나누지 않는다
     parts = [p.strip() for p in parts if len(tokenize(p)) >= 2]
     return [query, *parts] if len(parts) > 1 else [query]
 
@@ -64,7 +67,9 @@ class Searcher:
         self.groups = list(zip(self.docs["객체"], self.docs["물적피해"], self.docs["인적피해"]))
 
     def _bm25(self, query) -> list:
-        return np.argsort(-self.bm25.get_scores(tokenize(query)), kind="stable")[:POOL].tolist()
+        scores = self.bm25.get_scores(tokenize(query))
+        order = np.argsort(-scores, kind="stable")[:POOL]
+        return order[scores[order] > 0].tolist()  # 겹치는 단어가 없는 문서는 뺀다
 
     def _vector(self, query) -> list:
         found = self.collection.query(query_embeddings=[self.embedder.query(query)], n_results=POOL, include=[])
@@ -88,7 +93,32 @@ class Searcher:
             if "vector" in mode or "hybrid" in mode:
                 rankings.append(self._vector(q))
         scores = rrf(rankings, len(self.docs))
-        order = np.argsort(-scores, kind="stable")[:POOL].tolist()
-        if mode.endswith("_mmr"):
+        order = np.argsort(-scores, kind="stable")[:POOL]
+        order = order[scores[order] > 0].tolist()
+        if order and mode.endswith("_mmr"):
             order = mmr(order, scores[order], self._stored_vectors(order), [self.groups[i] for i in order], k)
         return self.docs.iloc[order[:k]]
+
+    def _similarity(self, query) -> float:
+        found = self.collection.query(query_embeddings=[self.embedder.query(query)], n_results=1,
+                                      include=["distances"])
+        return 1 - found["distances"][0][0]
+
+    def _is_work(self, query) -> bool:
+        """작업 내용으로 볼 수 있는지. 정상 작업을 놓치지 않으려고 두 기준을 모두 못 넘을 때만 아니라고 본다."""
+        tokens = set(tokenize(query))
+        if not tokens:
+            return False
+        coverage = sum(t in self.bm25.idf for t in tokens) / len(tokens)
+        return coverage >= MIN_COVERAGE or self._similarity(query) >= MIN_SIMILARITY
+
+    def search_chat(self, query: str, history=(), k: int = 10):
+        """대화용 검색. 새 작업이면 그 작업만, 후속 질문이면 앞의 작업까지 넣어 찾는다."""
+        alone = self.search(query, k) if self._is_work(query) else self.docs.iloc[[]]
+        previous = next((h for h in reversed(history) if self._is_work(h)), None)
+        if previous is None or self._similarity(query) >= MIN_SIMILARITY:
+            return alone
+        # '맨홀'(새 작업)과 '야간에 하면?'(후속 질문)은 점수로 구분되지 않아 절반씩 담는다
+        half = alone.index[:k // 2].tolist()
+        joined = self.search(f"{previous} {query}", k).index
+        return self.docs.loc[(half + [i for i in joined if i not in half])[:k]]

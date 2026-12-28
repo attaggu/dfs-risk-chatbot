@@ -6,3 +6,5 @@ anthropic>=0.125
 pytest>=8
 python-dotenv>=1.0
 chromadb>=1.5
+# 5.1부터 Intel Mac용 설치 파일이 없어 Rust 컴파일러가 필요하다
+bcrypt<5.1; sys_platform == "darwin" and platform_machine == "x86_64"
