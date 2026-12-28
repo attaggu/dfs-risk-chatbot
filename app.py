@@ -27,8 +27,7 @@ def get_searcher():
 
 def answer(query, k, use_llm, history):
     with st.status("관련 자료를 찾고 있습니다", expanded=False) as status:
-        # 후속 질문이면 앞의 작업 내용까지 넣어 검색한다
-        docs = get_searcher().search(" ".join([*history[-1:], query]) if use_llm else query, k)
+        docs = get_searcher().search_chat(query, history if use_llm else (), k)
         result = {"items": from_evidence(docs), "evidence": {
             r["id"]: {"id": r["id"], "공종": r["공종"], "대상": r["객체"], "작업": r["작업"], "원인": r["원인"],
                       "피해": damage(r), "위험도": r["위험도"], "보고 건수": r["건수"],
