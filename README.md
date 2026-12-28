@@ -1,6 +1,8 @@
 # DFS 위험요소 도출 챗봇
 
-토목 작업 내용을 글로 적으면 실제 설계안전성검토(DFS) 자료를 검색해 **위험요소 · 예상 피해 · 설계/시공 대책**을 근거와 함께 정리하는 RAG 챗봇입니다. 재직 중 개발했던 시스템을 공개 데이터로 재구현했습니다.
+토목 작업 내용을 글로 적으면 실제 설계안전성검토(DFS) 자료를 검색해 **위험요소 · 예상 피해 · 설계/시공 대책**을 근거와 함께 정리하는 RAG 챗봇입니다. 재직 중 개발했던 시스템의 자료가 남아 있지 않아 공개 데이터로 새로 개발했습니다.
+
+앞선 프로젝트: [rag-safety-chatbot](https://github.com/attaggu/rag-safety-chatbot)(사고사례 검색 RAG), [hazard-extraction-agent](https://github.com/attaggu/hazard-extraction-agent)(Tool Calling 에이전트)
 
 ## 실행
 
