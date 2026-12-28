@@ -1,3 +1,5 @@
+import json
+
 from streamlit.testing.v1 import AppTest
 
 from dfs_rag import ui
@@ -37,3 +39,49 @@ def test_note_heading_is_removed():
     assert ui.note_text("추가 검토 필요: 지하수위") == "지하수위"
     assert ui.note_text("추가 검토 필요(근거에 없는 사항):\n1) 지하수위") == "1) 지하수위"
     assert ui.note_text("") == ""
+
+
+def run_with_fake_ai(tmp_path, monkeypatch, output, query):
+    calls = tmp_path / "calls"
+    script = tmp_path / "claude"
+    script.write_text(f"#!/bin/sh\ncat > /dev/null\necho x >> {calls}\ncat <<'EOF'\n{json.dumps(output)}\nEOF\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("DFS_BACKEND", "claude_code")
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
+    app.chat_input[0].set_value(query).run()
+    assert not app.exception
+    return app.session_state.turns[-1]["result"], len(calls.read_text().split()) if calls.exists() else 0
+
+
+def test_ai_queries_widen_the_evidence(tmp_path, monkeypatch):
+    output = {"is_error": False, "structured_output": {"queries": ["전선 감전"], "items": [], "note": ""}}
+    result, calls = run_with_fake_ai(tmp_path, monkeypatch, output, "맨홀 안에서 방수 도장 작업")
+    assert calls == 2 and result["searched"] == ["전선 감전"]
+    assert any("감전" in e["피해"] for e in result["evidence"].values())
+
+
+def test_failed_ai_still_shows_evidence(tmp_path, monkeypatch):
+    result, _ = run_with_fake_ai(tmp_path, monkeypatch, {"is_error": True, "result": "limit"}, "맨홀 안에서 방수 도장 작업")
+    assert result["items"] and "limit" in result["warning"]
+
+
+def test_unrelated_question_does_not_call_ai(tmp_path, monkeypatch):
+    result, calls = run_with_fake_ai(tmp_path, monkeypatch, {"is_error": True}, "오늘 점심 메뉴 추천해줘")
+    assert calls == 0 and result["items"] == []
+
+
+def test_follow_up_sends_only_the_latest_work_to_ai(tmp_path, monkeypatch):
+    sent = tmp_path / "sent"
+    output = {"is_error": False, "structured_output": {"queries": ["맨홀 질식"], "items": [], "note": ""}}
+    script = tmp_path / "claude"
+    script.write_text(f"#!/bin/sh\ncat > {sent}.$$\ncat <<'EOF'\n{json.dumps(output)}\nEOF\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("DFS_BACKEND", "claude_code")
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
+    for query in ("교량 거더를 크레인으로 들어 올려 교각 위에 거치", "맨홀 안에서 방수 도장 작업", "옆에 학교가 있으면?"):
+        app.chat_input[0].set_value(query).run()
+    last = [p.read_text() for p in tmp_path.glob("sent.*") if "옆에 학교가" in p.read_text()]
+    assert len(last) == 2
+    assert all("맨홀 안에서" in text and "교량 거더를 크레인으로" not in text for text in last)

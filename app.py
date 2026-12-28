@@ -7,7 +7,7 @@ from dfs_rag.data import ROOT
 load_dotenv(ROOT / ".env")  # generate.py가 모델 설정을 읽기 전에 불러온다
 
 from dfs_rag import ui
-from dfs_rag.generate import backend, damage, from_evidence, with_llm
+from dfs_rag.generate import backend, damage, from_evidence, hazard_queries, with_llm
 from dfs_rag.search import Searcher
 
 EXAMPLES = ["지하 10m 굴착, 흙막이 가시설 설치, 바로 옆에 차량이 다니는 도로가 있음",
@@ -27,13 +27,22 @@ def get_searcher():
 
 def answer(query, k, use_llm, history):
     with st.status("관련 자료를 찾고 있습니다", expanded=False) as status:
-        docs = get_searcher().search_chat(query, history if use_llm else (), k)
-        result = {"items": from_evidence(docs), "evidence": {
+        searcher, searched, failed = get_searcher(), [], ""
+        history = searcher.context(query, history) if use_llm else []
+        docs = searcher.search_chat(query, history, k)
+        if use_llm and len(docs):
+            status.update(label="이 작업에서 생길 수 있는 위험을 떠올리고 있습니다")
+            try:
+                searched = hazard_queries(query, history)
+                docs = searcher.expand(docs, searched, k)
+            except Exception as e:
+                failed = f"AI가 위험을 떠올리지 못해 입력하신 문장으로만 찾았습니다. ({e})"
+        result = {"searched": searched, "warning": failed, "items": from_evidence(docs), "evidence": {
             r["id"]: {"id": r["id"], "공종": r["공종"], "대상": r["객체"], "작업": r["작업"], "원인": r["원인"],
                       "피해": damage(r), "위험도": r["위험도"], "보고 건수": r["건수"],
                       "설계 대책": r["설계대책"], "시공 대책": r["시공대책"]} for r in docs.to_dict("records")}}
         if use_llm and len(docs):
-            status.update(label=f"자료 {len(docs)}건을 검토해 정리하고 있습니다. 20초 정도 걸립니다")
+            status.update(label=f"자료 {len(docs)}건을 검토해 정리하고 있습니다. 20초 정도 더 걸립니다")
             try:
                 result.update(with_llm(query, docs, history))
             except Exception as e:
@@ -66,6 +75,8 @@ def show(turn, index):
         with st.container(border=True):
             st.markdown("**추가 검토가 필요한 점**")
             st.markdown(note)
+    if result.get("searched"):
+        st.caption("함께 찾아본 위험: " + ", ".join(result["searched"]))
     if result.get("dropped"):
         st.caption(f"근거를 확인할 수 없는 항목 {result['dropped']}건은 제외했습니다.")
 
@@ -84,7 +95,7 @@ with st.sidebar:
             text = turn["query"]
             st.text(text if len(text) <= 26 else text[:26] + "…")
     with st.expander("검색 설정"):
-        k = st.slider("검토할 자료 수", 5, 20, 10, help="많을수록 폭넓게 찾지만 답변이 느려집니다.")
+        k = st.slider("검토할 자료 수", 5, 40, 30 if ai else 10, help="많을수록 폭넓게 찾지만 답변이 느려집니다.")
         use_llm = st.toggle("AI로 정리", value=bool(ai), disabled=not ai,
                             help="끄면 검색된 자료를 정리하지 않고 바로 보여줍니다.")
     st.html(ui.connection(CONNECTION.get(ai, "AI 연결됨"), bool(ai)))
